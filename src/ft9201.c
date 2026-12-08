@@ -184,6 +184,33 @@ ctrl_in (FpiSsm *ssm, FpDevice *dev,
     fpi_device_get_cancellable (dev), cb, NULL);
 }
 
+/* Leave the sensor MCU halted in download mode, i.e. as it is right after the
+ * reader is plugged in.
+ *
+ * The firmware we upload lives in MCU RAM and survives USB resets, so it also
+ * survives a reboot whenever the port keeps its power (self-powered hub, USB
+ * standby power). FocalTech's Windows driver (DownLoadFirewareInternal) polls
+ * reg 0x20 first and, when it reads a5 5a, treats the sensor as already set up
+ * instead of running its full bring-up. On a dual-boot machine that left
+ * Windows unable to match fingers until the reader was replugged. Our own init
+ * always uploads the firmware again, so halting costs nothing here. */
+static void
+ft9201_halt_mcu (FpDevice *dev)
+{
+  g_autoptr(GError) error = NULL;
+
+  if (!g_usb_device_control_transfer (fpi_device_get_usb_device (dev),
+                                      G_USB_DEVICE_DIRECTION_HOST_TO_DEVICE,
+                                      G_USB_DEVICE_REQUEST_TYPE_VENDOR,
+                                      G_USB_DEVICE_RECIPIENT_DEVICE,
+                                      REQ_MCU_DL_MODE, 0, 0,
+                                      NULL, 0, NULL,
+                                      1000, NULL, &error))
+    fp_warn ("ft9201: could not halt the sensor MCU: %s", error->message);
+  else
+    fp_dbg ("ft9201: sensor MCU halted (download mode)");
+}
+
 
 /* ================================================================== */
 /* Init state machine                                                  */
@@ -619,6 +646,11 @@ init_ssm_complete (FpiSsm *ssm, FpDevice *dev, GError *error)
                  "(set FT9201_ENGINE_DLL to override)", dll);
       else
         fp_info ("ft9201: vendor matching engine loaded");
+    }
+  else
+    {
+      /* dev_close is not called after a failed open */
+      ft9201_halt_mcu (dev);
     }
   fpi_device_open_complete (dev, error);
 }
@@ -1102,6 +1134,7 @@ dev_close (FpDevice *dev)
   g_clear_pointer (&self->tmpl_blob,      g_free);
   if (self->engine_ok)
     ft_engine_close ();
+  ft9201_halt_mcu (dev);
   g_usb_device_release_interface (fpi_device_get_usb_device (dev), 0, 0, &error);
   fpi_device_close_complete (dev, error);
 }
