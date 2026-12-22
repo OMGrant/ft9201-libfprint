@@ -1,0 +1,20 @@
+#!/bin/sh
+# systemd-sleep hook: another OS may boot while this one is hibernated, so leave
+# the FT9201 reader halted. The runtime mask keeps the lock screen from starting
+# fprintd again (and reloading the firmware) before the system is frozen.
+case "$2" in
+  hibernate|hybrid-sleep|suspend-then-hibernate) ;;
+  *) exit 0 ;;
+esac
+case "$1" in
+  pre)
+    systemctl stop fprintd.service
+    systemctl mask --runtime --quiet fprintd.service
+    systemctl stop fprintd.service
+    /usr/local/lib/ft9201/ft9201-halt
+    ;;
+  post)
+    systemctl unmask --runtime --quiet fprintd.service
+    ;;
+esac
+exit 0

@@ -8,11 +8,13 @@ cd "$(dirname "$0")/.."
 
 DEST=/usr/local/lib/ft9201
 DROPIN=/etc/systemd/system/fprintd.service.d/ft9201.conf
+HALT_DROPIN=/etc/systemd/system/fprintd.service.d/ft9201-halt.conf
+SLEEP_HOOK=/usr/lib/systemd/system-sleep/ft9201
 
 if [ "${1:-}" = "--uninstall" ]; then
   [ "$(id -u)" = 0 ] || { echo "run with sudo"; exit 1; }
   rm -rf "$DEST"
-  rm -f "$DROPIN" /usr/lib/libfprint-2/ftWbioEngineAdapter.dll /etc/udev/rules.d/60-ft9201.rules
+  rm -f "$DROPIN" "$HALT_DROPIN" "$SLEEP_HOOK" /usr/lib/libfprint-2/ftWbioEngineAdapter.dll /etc/udev/rules.d/60-ft9201.rules
   systemctl daemon-reload || true; systemctl restart fprintd || true
   udevadm control --reload-rules || true
   echo "Uninstalled. The distro libfprint was never modified."
@@ -43,6 +45,11 @@ cat > "$DROPIN" <<EOF
 Environment=LD_LIBRARY_PATH=$DEST
 Environment=FT9201_ENGINE_DLL=/usr/lib/libfprint-2/ftWbioEngineAdapter.dll
 EOF
+
+echo "==> halting the reader whenever fprintd exits and before hibernation (dual boot)"
+install -m755 packaging/ft9201-halt "$DEST/ft9201-halt"
+install -Dm644 packaging/ft9201-halt.conf "$HALT_DROPIN"
+install -Dm755 packaging/ft9201-sleep "$SLEEP_HOOK"
 systemctl daemon-reload
 systemctl restart fprintd || true
 
